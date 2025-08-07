@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>S.A.F.E (Snow & Frost Early-Warning System)</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      font-family: "Segoe UI", sans-serif;
+      background-color: #e6e6f5;
+      color: #222;
+      padding: 40px;
+      font-size: 300%; /* 3× size */
+      margin: 0;
+    }
+
+    h1 {
+      text-align: center;
+      margin-bottom: 20px;
+    }
+
+    .container {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: flex-start;
+    }
+
+    .data-section {
+      flex: 1;
+      min-width: 300px;
+      padding: 20px;
+    }
+
+    .graph-section {
+      flex: 1;
+      min-width: 300px;
+      padding: 20px;
+    }
+
+    .data-label {
+      margin: 20px 0;
+    }
+
+    .safe {
+      color: green;
+    }
+
+    .warning {
+      color: red;
+      font-weight: bold;
+    }
+
+    canvas {
+      max-width: 100%;
+      height: 250px; /* Small height for the chart */
+    }
+  </style>
+</head>
+<body>
+  <h1>❄️ S.A.F.E (Snow & Frost Early-Warning System)</h1>
+
+  <div class="container">
+    <!-- LEFT: Sensor Data -->
+    <div class="data-section">
+      <div class="data-label">🧪 Temperature: <span id="temp">--</span> °C</div>
+      <div class="data-label">💧 Humidity: <span id="hum">--</span> %</div>
+      <div class="data-label" id="statusText">🔌 Disconnected from WebSocket.</div>
+    </div>
+
+    <!-- RIGHT: Chart -->
+    <div class="graph-section">
+      <canvas id="tempChart"></canvas>
+    </div>
+  </div>
+
+  <script>
+    const socket = new WebSocket("ws://localhost:8765");
+
+    const tempSpan = document.getElementById("temp");
+    const humSpan = document.getElementById("hum");
+    const statusText = document.getElementById("statusText");
+
+    let lastTemp = null;
+
+    const ctx = document.getElementById('tempChart').getContext('2d');
+    const chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [{
+          label: 'Temperature (°C)',
+          data: [],
+          borderColor: 'gray', // Initial color
+          borderWidth: 4,
+          fill: false,
+          tension: 0.3
+        }]
+      },
+      options: {
+        scales: {
+          x: {
+            title: {
+              display: true,
+              text: 'Time'
+            }
+          },
+          y: {
+            title: {
+              display: true,
+              text: 'Temperature (°C)'
+            }
+          }
+        }
+      }
+    });
+
+    socket.onopen = () => {
+      console.log("✅ WebSocket connected");
+    };
+
+    socket.onmessage = (event) => {
+      const data = event.data;
+      console.log("📡 Received:", data);
+
+      const tempMatch = data.match(/TEMP:([-\d.]+)/);
+      const humMatch = data.match(/HUM:([-\d.]+)/);
+      const statusMatch = data.match(/STATUS:(\w+)/);
+
+      if (tempMatch) {
+        const temperature = parseFloat(tempMatch[1]);
+        tempSpan.textContent = temperature.toFixed(2);
+
+        const now = new Date().toLocaleTimeString();
+        chart.data.labels.push(now);
+        chart.data.datasets[0].data.push(temperature);
+
+        if (chart.data.labels.length > 20) {
+          chart.data.labels.shift();
+          chart.data.datasets[0].data.shift();
+        }
+
+        if (lastTemp !== null) {
+          if (temperature > 0 && temperature > lastTemp) {
+            chart.data.datasets[0].borderColor = 'red';
+          } else if (temperature <= 0 && temperature < lastTemp) {
+            chart.data.datasets[0].borderColor = 'green';
+          }
+        }
+
+        lastTemp = temperature;
+        chart.update();
+      }
+
+      if (humMatch) {
+        const humidity = parseFloat(humMatch[1]);
+        humSpan.textContent = humidity.toFixed(2);
+      }
+
+      if (statusMatch) {
+        const status = statusMatch[1];
+        if (status === "Warning") {
+          statusText.textContent = "⚠️ WARNING: Glacier is melting!";
+          statusText.className = "warning";
+        } else if (status === "Safe") {
+          statusText.textContent = "✅ SAFE: Temperature Normal";
+          statusText.className = "safe";
+        }
+      }
+    };
+
+    socket.onclose = () => {
+      if (statusText) {
+        statusText.textContent = "🔌 Disconnected from WebSocket.";
+        statusText.className = "";
+      }
+    };
+  </script>
+</body>
+</html>
